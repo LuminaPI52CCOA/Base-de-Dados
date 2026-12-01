@@ -4,8 +4,8 @@
 **Módulo:** Motor de Inteligência em Saúde Preditiva & Régua de Relacionamento  
 **Domínio de Aplicação:** Monitoramento Geoespacial de Fluoretação da Água e Automação de Campanhas Preventivas  
 **Município Piloto:** Santo André – SP (Código IBGE: `354780`)  
-**Data da Documentação:** Agosto de 2026  
-**Versão:** 1.0 (Nível de Detalhamento Técnico-Acadêmico)
+**Data da Documentação:** Dezembro de 2026  
+**Versão:** 3.0 (Camadas Bronze, Silver e Gold — Lakehouse S3/Athena & MySQL)
 
 ---
 
@@ -15,7 +15,7 @@
 2. [Fundamentação Científica e Epidemiológica (Odontologia Baseada em Evidências)](#2-fundamentação-científica-e-epidemiológica-odontologia-baseada-em-evidências)
 3. [Marco Regulatório Sanitário e Parâmetros Físico-Químicos](#3-marco-regulatório-sanitário-e-parâmetros-físico-químicos)
 4. [Taxonomia e Arquitetura das Fontes de Dados Públicas (SISAGUA)](#4-taxonomia-e-arquitetura-das-fontes-de-dados-públicas-sisagua)
-5. [Dicionário Completo de Dados das Bases do SISAGUA](#5-dicionário-completo-de-dados-das-bases-do-sisagua)
+5. [Dicionário Completo de Dados Multicamadas (Bronze, Silver e Gold)](#5-dicionário-completo-de-dados-multicamadas-bronze-silver-e-gold)
 6. [Pipeline de Engenharia e Tratamento de Dados (ETL)](#6-pipeline-de-engenharia-e-tratamento-de-dados-etl)
 7. [Modelo de Integração com o Backend Lumina (Spring Boot + MySQL + AWS SNS)](#7-modelo-de-integração-com-o-backend-lumina-spring-boot--mysql--aws-sns)
 8. [Inventário e Mapeamento de Arquivos no Repositório](#8-inventário-e-mapeamento-de-arquivos-no-repositório)
@@ -132,7 +132,7 @@ O arquivo inicialmente analisado (`controle_semestral_2026.csv`) continha exclus
 ## 5. Dicionário Completo de Dados Multicamadas (Bronze, Silver e Gold)
 
 > [!NOTE]
-> Para consulta rápida e modular, este dicionário também está versionado em documento dedicado: [DICIONARIO_DE_DADOS.md](file:///c:/Users/lucas/OneDrive/Área%20de%20Trabalho/Projeto%20LUMINA/Base-de-Dados/DICIONARIO_DE_DADOS.md).
+> Para consulta completa dos schemas Bronze, Silver e Gold (v3.0), consulte o documento oficial: [`DICIONARIO_DE_DADOS.md`](./DICIONARIO_DE_DADOS.md).
 
 ### 5.1 Camada Bronze: Base Bruta SISAGUA (Controle Mensal Parâmetros Básicos)
 Especificação dos 22 atributos presentes no arquivo oficial `controle_mensal_parametros_basicos_2026.csv` (CSV nacional bruto, separador `;`, encoding `latin-1`):
@@ -215,7 +215,23 @@ Armazenamento colunar particionado em `s3://lumina-silver/sisagua/tratado/contro
 
 ---
 
-### 5.4 Camada Gold / Produção: Dicionário das Tabelas Relacionais (MySQL)
+### 5.4 Camada Gold (Data Lakehouse — Amazon S3 / Parquet + Amazon Athena `lumina_logs_db`)
+
+A Camada Gold no Data Lakehouse consolida os dados tratados da Silver (`controle_mensal`, `silver_sisagua_semestral` e `logs_silver_parquet`) cruzados com os dados clínicos do MySQL `Lumina` (`cliente`, `anamnese`, `consulta`, `consulta_procedimento`, `procedimento`) no banco analítico **`lumina_logs_db`**, alimentando os painéis Grafana (`lumina_client` e `lumina_admin`):
+
+| Tabela Athena (`lumina_logs_db`) | Localização S3 (`Parquet / SNAPPY`) | Finalidade Analítica e Consumo |
+| :--- | :--- | :--- |
+| **`gold_fluoreto_mensal_eta`** | `s3://<BUCKET_GOLD>/sisagua/gold_fluoreto_mensal_eta/` | Série mensal de fluoreto P95, amostras, VMP, temperatura e `status_conformidade` (Portaria GM/MS 888 / CECOL) por ETA e ponto de monitoramento. |
+| **`gold_parametros_agua_resumo`** | `s3://<BUCKET_GOLD>/sisagua/gold_parametros_agua_resumo/` | Consolidado mensal de `Fluoreto (mg/L)`, `Cloro Residual Livre (mg/L)`, `Turbidez (uT)`, `pH` e `Cor (uH)`. |
+| **`gold_correlacao_agua_carie`** | `s3://<BUCKET_GOLD>/sisagua/gold_correlacao_agua_carie/` | Cruzamento Bairro × ETA/SAC × Faixa Etária × Histórico de Cárie e procedimentos (`Restauração em Resina`, `Tratamento de Canal`), com `indice_risco_ambiental` e `risco_relativo_vs_otimo`. |
+| **`gold_previsao_campanhas_preventivas`** | `s3://<BUCKET_GOLD>/sisagua/gold_previsao_campanhas_preventivas/` | Série histórica `REAL` (`MAE`/`MAPE`) + projeção `PREVISAO` (3 meses) e simulação prescritiva What-If (`cenario_baseline_casos` vs `cenario_campanha_casos`). |
+| **`gold_telemetria_resumo`** | `s3://<BUCKET_GOLD>/logs/gold_telemetria_resumo/` | Agregação horária de logs (`nginx`, `backend`, `containers`, `system_auth`) para observabilidade e auditoria no Athena. |
+
+> O detalhamento coluna a coluna de todas as tabelas Silver e Gold (tipos Athena/Glue, nulabilidade, domínio, regras de negócio e mapeamento por painel Grafana) encontra-se em [`DICIONARIO_DE_DADOS.md`](./DICIONARIO_DE_DADOS.md).
+
+---
+
+### 5.5 Camada Operacional / Produção: Dicionário das Tabelas Relacionais (MySQL)
 
 Esquema de banco de dados relacional que sustenta as regras de negócio no Spring Boot:
 
